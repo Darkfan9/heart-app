@@ -9,7 +9,7 @@
     html, body {
       width: 100%;
       height: 100%;
-      background: #040406;
+      background: #030305;
       color: #f5f5f7;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       overflow: hidden;
@@ -50,7 +50,7 @@
       position: fixed;
       inset: 0;
       display: none;
-      background: #040406;
+      background: #030305;
     }
     canvas {
       width: 100%;
@@ -60,6 +60,8 @@
   </style>
 </head>
 <body>
+  <audio id="bgMusic" src="./music.mp3" preload="auto" loop></audio>
+
   <div id="boot">
     <div id="lines"></div>
     <div id="cta" style="display:none;">
@@ -83,6 +85,7 @@
     const ctaEl = document.getElementById('cta');
     const bootEl = document.getElementById('boot');
     const stageEl = document.getElementById('stage');
+    const bgMusic = document.getElementById('bgMusic');
 
     let idx = 0;
     function typeBoot() {
@@ -90,7 +93,7 @@
         const div = document.createElement('div');
         div.innerHTML = bootLines[idx++];
         linesEl.appendChild(div);
-        setTimeout(typeBoot, 550);
+        setTimeout(typeBoot, 500);
       } else {
         ctaEl.style.display = 'block';
       }
@@ -103,6 +106,10 @@
       started = true;
       bootEl.style.display = 'none';
       stageEl.style.display = 'block';
+      if (bgMusic) {
+        bgMusic.volume = 0.75;
+        bgMusic.play().catch(() => {});
+      }
       startHeartMosaic();
     }
 
@@ -113,108 +120,175 @@
       const ctx = canvas.getContext('2d');
 
       const phrases = [
-        'Я тебя люблю', 'I love you', 'Te amo', 'Je t’aime',
-        'Ich liebe dich', 'Ti amo', 'Eu te amo', 'Seni seviyorum',
-        '사랑해', '愛してる', 'Aku cinta kamu', 'Jag älskar dig',
-        'Ik hou van jou', 'Σ’αγαπώ', 'Anh yêu em', 'Kocham cię',
-        'मैं तुमसे प्यार करता हूँ', 'Te quiero', 'Aloha au ia ‘oe', 'Szeretlek'
+        'Я тебя люблю', 'Te amo', 'Ich liebe dich', 'Seni seviyorum',
+        'Anh yêu em', 'Σ’αγαπώ', '사랑해', '愛してる',
+        'Aku cinta kamu', 'Jag älskar dig', 'Ik hou van jou',
+        'Je t’aime', 'I love you', 'Я тебе кохаю', 'मैं तुमसे प्यार करता हूँ',
+        'ฉันรักเธอ', 'Eu te amo', 'Kocham cię', 'Ti amo'
       ];
 
-      // Острая маска сердца: глубокая выемка сверху и чёткий угол снизу
-      function sharpHeartScore(nx, ny) {
-        const ax = Math.abs(nx);
-        // Верхняя дуга с острой «галочкой» в центре (nx = 0)
-        const topCleft = 0.42 * Math.exp(-Math.pow(nx / 0.16, 2));
-        const topCurve = -0.92 + 0.72 * Math.pow(ax, 0.72) + topCleft;
+      // Предрасчитываем симметричный острый контур сердца (x in [-1, 1], y in [-1, 1])
+      const contour = [];
+      const steps = 360;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (let i = 0; i <= steps; i++) {
+        const t = (Math.PI * 2 * i) / steps;
+        const x = 16 * Math.pow(Math.sin(t), 3);
+        // Более острый низ и выраженная выемка сверху
+        const y = -(
+          13 * Math.cos(t) -
+          5.6 * Math.cos(2 * t) -
+          2.2 * Math.cos(3 * t) -
+          1.1 * Math.cos(4 * t)
+        );
+        contour.push({ x, y });
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
 
-        // Нижняя часть с выраженным заострением к кончику (ny = 1)
-        const t = Math.max(0, Math.min(1, (ny + 0.15) / 1.15));
-        const bottomWidth = Math.pow(1 - t, 0.82) * 1.04;
-        const sideScore = ax - bottomWidth;
+      const normContour = contour.map(p => ({
+        x: (p.x / Math.max(Math.abs(minX), Math.abs(maxX))),
+        y: ((p.y - minY) / (maxY - minY)) * 2 - 1
+      }));
 
-        // Итоговое значение <= 0 означает «внутри сердца»
-        const topScore = topCurve - ny;
-        const lobeRound = Math.hypot(ax - 0.46, ny + 0.36) - 0.54;
-
-        if (ny < -0.05) {
-          return Math.max(topScore, lobeRound * 0.55);
+      function pointInPolygon(px, py, poly) {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const xi = poly[i].x, yi = poly[i].y;
+          const xj = poly[j].x, yj = poly[j].y;
+          const intersect = ((yi > py) !== (yj > py)) &&
+            (px < ((xj - xi) * (py - yi)) / ((yj - yi) || 1e-9) + xi);
+          if (intersect) inside = !inside;
         }
-        return Math.max(sideScore, ny - 0.96);
+        return inside;
       }
 
       let W = 0, H = 0, dpr = 1;
-      let cells = [];
+      let tokens = [];
+      let startTime = performance.now();
 
-      function buildCells() {
-        const size = Math.min(W, H);
-        const heartW = size * 0.94;
-        const heartH = size * 0.9;
+      function buildTokens() {
+        const heartW = Math.min(W * 0.9, 500);
+        const heartH = Math.min(H * 0.74, heartW * 1.28);
         const cx = W * 0.5;
-        const cy = H * 0.52;
+        const cy = H * 0.53;
 
-        const rowStep = Math.max(12, Math.round(size * 0.024));
-        const colStep = Math.max(44, Math.round(size * 0.092));
+        const fontSize = Math.max(9.5, Math.min(13, Math.round(heartW / 36)));
+        const rowH = Math.max(14, Math.round(fontSize * 1.52));
+        const rows = Math.max(12, Math.floor(heartH / rowH));
 
-        const rows = Math.ceil(heartH / rowStep);
-        const cols = Math.ceil(heartW / colStep);
+        ctx.font = `600 ${fontSize}px system-ui, -apple-system, sans-serif`;
 
-        const nextCells = [];
-        let seed = 1337;
+        let seed = 9001;
         function rand() {
-          seed = (seed * 16807) % 2147483647;
-          return (seed - 1) / 2147483646;
+          seed = (seed * 1664525 + 1013904223) % 4294967296;
+          return seed / 4294967296;
         }
 
+        const nextTokens = [];
+        let anchorPlaced = false;
+
         for (let r = 0; r < rows; r++) {
-          const ny = ((r + 0.5) / rows) * 2 - 1;
-          const rowJitter = (rand() - 0.5) * colStep * 0.42;
+          const ny = (r / Math.max(1, rows - 1)) * 2 - 1;
+          const y = cy + ny * (heartH * 0.5);
 
-          for (let c = 0; c < cols; c++) {
-            const nx = ((c + 0.5) / cols) * 2 - 1;
-            const score = sharpHeartScore(nx, ny);
-            if (score > 0.04) continue;
+          const sampleStep = 10;
+          let cursorX = cx - heartW * 0.5;
+          let lastRight = -Infinity;
 
-            const x = cx + nx * (heartW * 0.5) + rowJitter;
-            const y = cy + ny * (heartH * 0.5);
+          while (cursorX < cx + heartW * 0.5) {
+            const nx = (cursorX - cx) / (heartW * 0.5);
+            if (!pointInPolygon(nx, ny, normContour)) {
+              cursorX += sampleStep;
+              continue;
+            }
 
-            const rightBias = (1 - nx) * 0.42;
-            const bottomBias = (1 - ny) * 0.25;
-            const edgeBias = Math.abs(score) * 0.35;
-            const orderScore = rightBias + bottomBias + edgeBias + rand() * 0.55;
+            let text;
+            if (!anchorPlaced && ny > -0.25 && ny < -0.05 && nx > 0.02 && nx < 0.35) {
+              text = 'Я тебя люблю';
+              anchorPlaced = true;
+            } else {
+              text = phrases[Math.floor(rand() * phrases.length)];
+            }
 
-            const isBright = rand() > 0.88;
-            const isMid = !isBright && rand() > 0.48;
-            const color = isBright
-              ? '#ffd6de'
-              : isMid
-                ? '#d94862'
-                : '#7c1d2b';
+            const textW = ctx.measureText(text).width;
+            const centerX = cursorX + textW * 0.5;
+            const centerNx = (centerX - cx) / (heartW * 0.5);
 
-            const phraseIndex =
-              r === Math.floor(rows * 0.35) && c === Math.floor(cols * 0.25)
-                ? 0
-                : Math.floor(rand() * phrases.length);
+            if (centerX - textW * 0.5 > lastRight + 6 && pointInPolygon(centerNx, ny, normContour)) {
+              const toneRoll = rand();
+              let color, baseAlpha, blur;
+              if (toneRoll > 0.88) {
+                color = '#ffd6de';
+                baseAlpha = 0.95;
+                blur = 10;
+              } else if (toneRoll > 0.42) {
+                color = '#e04863';
+                baseAlpha = 0.82;
+                blur = 7;
+              } else {
+                color = '#7a1929';
+                baseAlpha = 0.58;
+                blur = 3;
+              }
 
-            nextCells.push({
-              x,
-              y,
-              text: phrases[phraseIndex],
-              color,
-              alphaTarget: isBright ? 0.92 : isMid ? 0.72 : 0.48,
-              fontSize: Math.max(9, Math.min(13, Math.round(rowStep * 0.72))),
-              orderScore,
-              delay: 0
-            });
+              // Фазы как на скриншотах:
+              // 0: старт у правого верхнего кластера
+              // 1: правая половина + низ
+              // 2: левая половина
+              let phase;
+              if (text === 'Я тебя люблю' && r === nextTokens.length) {
+                phase = 0;
+              } else if (nx >= -0.02 && ny <= 0.35) {
+                phase = 1;
+              } else if (nx >= -0.02) {
+                phase = 2;
+              } else {
+                phase = 3;
+              }
+
+              const withinPhase =
+                phase === 1 ? (ny * 1.1 + (1 - nx) * 0.45) :
+                phase === 2 ? (ny * 1.4 + Math.abs(nx) * 0.3) :
+                (ny * 1.1 + (1 + nx) * 0.45);
+
+              nextTokens.push({
+                x: centerX,
+                y,
+                text,
+                color,
+                baseAlpha,
+                blur,
+                isAnchor: text === 'Я тебя люблю' && phase === 0,
+                phase,
+                withinPhase,
+                row: r
+              });
+
+              lastRight = centerX + textW * 0.5;
+              cursorX = lastRight + Math.max(8, fontSize * 0.75);
+              continue;
+            }
+
+            cursorX += sampleStep;
           }
         }
 
-        nextCells.sort((a, b) => a.orderScore - b.orderScore);
-        const fillDuration = 11500;
-        nextCells.forEach((cell, i) => {
-          cell.delay = (i / Math.max(1, nextCells.length - 1)) * fillDuration;
+        nextTokens.sort((a, b) => {
+          if (a.isAnchor !== b.isAnchor) return a.isAnchor ? -1 : 1;
+          if (a.phase !== b.phase) return a.phase - b.phase;
+          if (Math.abs(a.withinPhase - b.withinPhase) > 0.08) return a.withinPhase - b.withinPhase;
+          return a.x - b.x;
         });
 
-        cells = nextCells;
+        const stepMs = 45;
+        nextTokens.forEach((t, i) => {
+          t.delay = i * stepMs;
+        });
+
+        tokens = nextTokens;
       }
 
       function resize() {
@@ -224,45 +298,43 @@
         canvas.width = W * dpr;
         canvas.height = H * dpr;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        buildCells();
+        buildTokens();
       }
 
       resize();
       window.addEventListener('resize', resize);
 
-      const startTime = performance.now();
-      const fadeOutStart = 13200;
-      const fadeOutDuration = 2200;
-
       function frame(now) {
         const elapsed = now - startTime;
-        ctx.clearRect(0, 0, W, H);
-        ctx.fillStyle = '#040406';
-        ctx.fillRect(0, 0, W, H);
+        const heartW = Math.min(W * 0.9, 500);
+        const fontSize = Math.max(9.5, Math.min(13, Math.round(heartW / 36)));
 
-        let globalFade = 1;
-        if (elapsed > fadeOutStart) {
-          globalFade = Math.max(0, 1 - (elapsed - fadeOutStart) / fadeOutDuration);
-        }
+        ctx.fillStyle = '#030305';
+        ctx.fillRect(0, 0, W, H);
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
+        ctx.font = `600 ${fontSize}px system-ui, -apple-system, sans-serif`;
 
-        for (let i = 0; i < cells.length; i++) {
-          const cell = cells[i];
-          if (elapsed < cell.delay) continue;
+        for (let i = 0; i < tokens.length; i++) {
+          const t = tokens[i];
+          if (elapsed < t.delay) continue;
 
-          const localAlpha = Math.min(1, (elapsed - cell.delay) / 650);
-          const alpha = cell.alphaTarget * localAlpha * globalFade;
-          if (alpha <= 0.01) continue;
+          const age = elapsed - t.delay;
+          const fade = Math.min(1, age / 220);
+          const pop = age < 180 ? 1.15 - (age / 180) * 0.15 : 1;
 
-          ctx.globalAlpha = alpha;
-          ctx.fillStyle = cell.color;
-          ctx.font = `500 ${cell.fontSize}px system-ui, -apple-system, sans-serif`;
-          ctx.fillText(cell.text, cell.x, cell.y);
+          ctx.save();
+          ctx.globalAlpha = t.baseAlpha * fade;
+          ctx.fillStyle = t.color;
+          ctx.shadowColor = 'rgba(255, 60, 100, 0.55)';
+          ctx.shadowBlur = age < 300 ? t.blur + 7 : t.blur;
+          ctx.translate(t.x, t.y);
+          ctx.scale(pop, pop);
+          ctx.fillText(t.text, 0, 0);
+          ctx.restore();
         }
 
-        ctx.globalAlpha = 1;
         requestAnimationFrame(frame);
       }
 
