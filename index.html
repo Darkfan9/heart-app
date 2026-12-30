@@ -57,6 +57,21 @@
       height: 100%;
       display: block;
     }
+    #hud {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 2;
+      font-size: 12px;
+      color: rgba(255, 182, 193, 0.85);
+      background: rgba(15, 15, 20, 0.65);
+      border: 1px solid rgba(255, 77, 109, 0.25);
+      padding: 6px 12px;
+      border-radius: 999px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
   </style>
 </head>
 <body>
@@ -69,6 +84,7 @@
   </div>
 
   <div id="stage">
+    <div id="hud">1 / 100 · Я тебя люблю</div>
     <canvas id="c"></canvas>
   </div>
 
@@ -83,6 +99,7 @@
     const ctaEl = document.getElementById('cta');
     const bootEl = document.getElementById('boot');
     const stageEl = document.getElementById('stage');
+    const hudEl = document.getElementById('hud');
 
     let idx = 0;
     function typeBoot() {
@@ -90,7 +107,7 @@
         const div = document.createElement('div');
         div.innerHTML = bootLines[idx++];
         linesEl.appendChild(div);
-        setTimeout(typeBoot, 600);
+        setTimeout(typeBoot, 550);
       } else {
         ctaEl.style.display = 'block';
       }
@@ -112,23 +129,40 @@
       const canvas = document.getElementById('c');
       const ctx = canvas.getContext('2d');
 
-      const phrases = [
-        'Я тебя люблю', 'I love you', 'Te amo', 'Je t’aime',
-        'Ich liebe dich', 'Ti amo', 'Eu te amo', 'Seni seviyorum',
-        '사랑해', '愛してる', '我爱你', 'Kocham cię',
-        'Jag älskar dig', 'Ik hou van jou', 'Σ’αγαπώ', 'Te iubesc',
-        'Miluji tě', 'Szeretlek', 'Anh yêu em', 'أحبك'
+      // Ровно 100 фраз: индекс 0 всегда русский «Я тебя люблю»
+      const rawPhrases = [
+        'Я тебя люблю',
+        'I love you', 'Te amo', 'Je t’aime', 'Ich liebe dich', 'Ti amo', 'Eu te amo',
+        'Seni seviyorum', '사랑해', '愛してる', '我爱你', 'Kocham cię', 'Jag älskar dig',
+        'Ik hou van jou', 'Σ’αγαπώ', 'Te iubesc', 'Miluji tě', 'Szeretlek', 'Anh yêu em',
+        'أحبك', 'אני אוהב אותך', 'मैं तुमसे प्यार करता हूँ', 'তোমায় ভালোবাসি', 'நான் உன்னை காதலிக்கிறேன்',
+        'నేను నిన్ను ప్రేమిస్తున్నాను', 'ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ', 'ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു', 'હું તને પ્રેમ કરું છું',
+        'میں تم سے پیار کرتا ہوں', 'دوستت دارم', 'Rakastan sinua', 'Jeg elsker deg', 'Ég elska þig',
+        'Ta gra agam ort', 'Tha gaol agam ort', 'Rwy’n dy garu di', 'Maithim thú', 'Volim te',
+        'Te du', 'Të dua', 'Më do', 'Ek het jou lief', 'Ndinokuda', 'Nakupenda',
+        'Ke a go rata', 'Ngiyakuthanda', 'Men seni sevaman', 'Мен сені сүйемін', 'Мен сени сүйөм',
+        'Mən səni sevirəm', 'მე შენ მიყვარხარ', 'Ես քեզ սիրում եմ', 'Es tevi mīlu', 'Aš tave myliu',
+        'Ma armastan sind', 'Lubim ťa', 'Ljubim te', 'Te quiero', 'T’estimo',
+        'Maite zaitut', 'Quérote', 'ฉันรักเธอ', 'ຂ້ອຍຮັກເຈົ້າ', 'ខ្ញុំស្រឡាញ់អ្នក',
+        'ကျွန်တော်/ကျွန်မ ခင်ဗျားကို ချစ်တယ်', 'Saya cinta kamu', 'Aku cinta kamu', 'Mahal kita',
+        'Aloha au ia ‘oe', 'Kia aroha ahau ki a koe', 'Aroha nui', 'Ka pai tō aroha',
+        'Ndagukunda', 'Ndinokuda kwazvo', 'Mina ngiyakuthanda', 'Ua alofa a’u ia te oe',
+        'Ti vogghiu beni', 'Je t’adore', 'Amo-te', 'Te estimo molt', 'Me gustaría quererte',
+        'Ina son ki', 'Ana bhebbak', 'Bhebbek', 'Ya tebya lyublyu', 'Люблю цябе',
+        'Я тебе кохаю', 'Обичам те', 'Волим те', 'Ја те волим', 'Милам те',
+        'Te amu', 'Ti amu', 'Guð elskar þig', 'Ngiyakuthanda kakhulu', 'S’agapo poli',
+        'M’agrada’s', 'Ayor nan'
       ];
+      const phrases = rawPhrases.slice(0, 100);
 
-      // Параметрическая формула сердца
       function heartXY(t) {
         const x = 16 * Math.pow(Math.sin(t), 3);
         const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
         return { x, y };
       }
 
-      // Предрасчёт таблицы длин дуги для равномерного шага по контуру
-      const samples = 2000;
+      // Таблица дуг для равномерного распределения 100 точек по сердцу
+      const samples = 2400;
       const arc = [{ t: 0, s: 0, x: 0, y: 0 }];
       let totalLen = 0;
       let prev = heartXY(0);
@@ -138,9 +172,7 @@
       for (let i = 1; i <= samples; i++) {
         const t = (Math.PI * 2 * i) / samples;
         const p = heartXY(t);
-        const dx = p.x - prev.x;
-        const dy = p.y - prev.y;
-        totalLen += Math.hypot(dx, dy);
+        totalLen += Math.hypot(p.x - prev.x, p.y - prev.y);
         arc.push({ t, s: totalLen, x: p.x, y: p.y });
         prev = p;
       }
@@ -157,19 +189,28 @@
         const b = arc[lo];
         const seg = b.s - a.s || 1;
         const k = (s - a.s) / seg;
-        const x = a.x + (b.x - a.x) * k;
-        const y = a.y + (b.y - a.y) * k;
-        const angle = Math.atan2(b.y - a.y, b.x - a.x);
-        return { x, y, angle };
+        return {
+          x: a.x + (b.x - a.x) * k,
+          y: a.y + (b.y - a.y) * k,
+          angle: Math.atan2(b.y - a.y, b.x - a.x)
+        };
       }
 
-      // Раскладываем фразы строго друг за другом вдоль контура
-      const items = phrases.map((text, i) => ({
-        text,
-        baseS: (totalLen * i) / phrases.length,
-        delay: i * 160,
-        alpha: 0
-      }));
+      const stepMs = 140; // интервал появления каждой следующей фразы
+      const totalBuildMs = phrases.length * stepMs;
+
+      const nodes = phrases.map((text, i) => {
+        const s = (totalLen * i) / phrases.length;
+        const pt = pointAtArc(s);
+        return {
+          index: i,
+          text,
+          x: pt.x,
+          y: pt.y,
+          angle: pt.angle,
+          appearAt: i * stepMs
+        };
+      });
 
       let W = 0, H = 0;
       function resize() {
@@ -187,66 +228,83 @@
 
       function frame(now) {
         const elapsed = now - startTime;
-        ctx.clearRect(0, 0, W, H);
+        const activeCount = Math.min(phrases.length, Math.floor(elapsed / stepMs) + 1);
+        const currentPhrase = phrases[activeCount - 1];
 
-        // Фон с лёгким виньетированием
+        if (elapsed <= totalBuildMs + 1200) {
+          hudEl.textContent = `${activeCount} / 100 · ${currentPhrase}`;
+        } else {
+          hudEl.textContent = `100 / 100 · Я тебя люблю 🤍`;
+        }
+
         ctx.fillStyle = '#050507';
         ctx.fillRect(0, 0, W, H);
 
         const cx = W / 2;
         const cy = H / 2 + Math.min(W, H) * 0.03;
-        const baseScale = Math.min(W, H) / 40;
-        const pulse = 1 + Math.sin(now / 320) * 0.035;
+        const baseScale = Math.min(W, H) / 38;
+        const finished = elapsed > totalBuildMs;
+        const pulse = finished ? 1 + Math.sin(now / 360) * 0.03 : 1;
         const scale = baseScale * pulse;
 
-        // Медленное движение цепочки фраз по контуру
-        const flowOffset = (elapsed * 0.0022) % totalLen;
+        // Прогресс дорисовки контура сердца по мере появления фраз
+        const progress = Math.min(1, elapsed / totalBuildMs);
+        const drawSteps = Math.max(2, Math.floor(260 * progress));
 
-        // Едва заметная светящаяся линия самого сердца под текстом
         ctx.save();
         ctx.beginPath();
-        for (let i = 0; i <= 240; i++) {
-          const p = heartXY((Math.PI * 2 * i) / 240);
+        for (let i = 0; i <= drawSteps; i++) {
+          const p = heartXY((Math.PI * 2 * i) / 260);
           const x = cx + p.x * scale;
           const y = cy + p.y * scale;
           if (i === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
-        ctx.closePath();
-        ctx.strokeStyle = 'rgba(255, 77, 109, 0.22)';
-        ctx.lineWidth = 1.5;
+        if (progress >= 0.999) ctx.closePath();
+        ctx.strokeStyle = finished ? 'rgba(255, 77, 109, 0.55)' : 'rgba(255, 77, 109, 0.25)';
+        ctx.lineWidth = finished ? 2 : 1.2;
         ctx.stroke();
         ctx.restore();
 
-        // Фразы друг за другом по касательной к сердцу
-        const fontSize = Math.max(10, Math.min(15, Math.round(Math.min(W, H) / 36)));
+        // Отрисовка появившихся фраз строго в порядке 0..99
+        const fontSize = Math.max(8.5, Math.min(12.5, Math.round(Math.min(W, H) / 48)));
         ctx.font = `600 ${fontSize}px system-ui, -apple-system, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
-        for (let i = 0; i < items.length; i++) {
-          const item = items[i];
-          if (elapsed < item.delay) continue;
-          item.alpha = Math.min(1, item.alpha + 0.045);
+        for (let i = 0; i < activeCount; i++) {
+          const n = nodes[i];
+          const age = elapsed - n.appearAt;
+          const alpha = Math.min(1, age / 220);
+          const isCurrent = !finished && i === activeCount - 1;
+          const isRussian = i === 0;
 
-          const pt = pointAtArc(item.baseS + flowOffset);
-          const x = cx + pt.x * scale;
-          const y = cy + pt.y * scale;
+          const x = cx + n.x * scale;
+          const y = cy + n.y * scale;
 
-          // Чтобы текст в нижней половине не был перевёрнут вверх ногами
-          let ang = pt.angle;
-          if (ang > Math.PI / 2 || ang < -Math.PI / 2) {
-            ang += Math.PI;
-          }
+          let ang = n.angle;
+          if (ang > Math.PI / 2 || ang < -Math.PI / 2) ang += Math.PI;
 
           ctx.save();
           ctx.translate(x, y);
           ctx.rotate(ang);
-          ctx.globalAlpha = item.alpha;
-          ctx.fillStyle = i % 2 === 0 ? '#ff4d6d' : '#ff99ac';
-          ctx.shadowColor = 'rgba(255, 77, 109, 0.65)';
-          ctx.shadowBlur = 10;
-          ctx.fillText(item.text, 0, 0);
+          ctx.globalAlpha = alpha;
+
+          if (isRussian) {
+            ctx.fillStyle = '#ffffff';
+            ctx.shadowColor = 'rgba(255, 77, 109, 0.95)';
+            ctx.shadowBlur = 14;
+          } else if (isCurrent) {
+            ctx.fillStyle = '#ffd6e0';
+            ctx.shadowColor = 'rgba(255, 77, 109, 1)';
+            ctx.shadowBlur = 16;
+          } else {
+            ctx.fillStyle = i % 2 === 0 ? '#ff4d6d' : '#ff8fa3';
+            ctx.shadowColor = 'rgba(255, 77, 109, 0.5)';
+            ctx.shadowBlur = 6;
+          }
+
+          ctx.fillText(n.text, 0, 0);
           ctx.restore();
         }
 
