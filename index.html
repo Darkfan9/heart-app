@@ -1,39 +1,45 @@
-<!DOCTYPE html> 
+<!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>heart.PROTOCOL_v2.0</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background: #070709;
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #050507;
       color: #f5f5f7;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      height: 100vh;
       overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
     }
     #boot {
-      width: min(92vw, 460px);
-      font-size: 15px;
-      line-height: 1.6;
+      width: min(90vw, 440px);
+      font-size: 14px;
+      line-height: 1.65;
+      padding: 16px;
     }
     .sys { color: #ff4d6d; }
     .ok { color: #4ade80; }
     .btn {
       margin-top: 22px;
       display: inline-block;
-      padding: 14px 22px;
+      padding: 13px 20px;
       background: #b5173b;
       color: #fff;
       font-weight: 700;
-      letter-spacing: 0.06em;
-      border-radius: 6px;
+      letter-spacing: 0.05em;
+      border-radius: 8px;
       user-select: none;
+      box-shadow: 0 0 20px rgba(255, 77, 109, 0.35);
     }
     .hint {
       margin-top: 12px;
@@ -46,7 +52,11 @@
       display: none;
       background: #050507;
     }
-    canvas { width: 100%; height: 100%; display: block; }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
   </style>
 </head>
 <body>
@@ -80,7 +90,7 @@
         const div = document.createElement('div');
         div.innerHTML = bootLines[idx++];
         linesEl.appendChild(div);
-        setTimeout(typeBoot, 650);
+        setTimeout(typeBoot, 600);
       } else {
         ctaEl.style.display = 'block';
       }
@@ -101,65 +111,148 @@
     function startCanvas() {
       const canvas = document.getElementById('c');
       const ctx = canvas.getContext('2d');
+
       const phrases = [
-        'I love you', 'Я тебя люблю', 'Te amo', 'Je t’aime',
-        'Ich liebe dich', 'Seni seviyorum', '사랑해', '愛してる',
-        'Ti amo', 'Eu te amo', 'Kocham cię', 'Jag älskar dig'
+        'Я тебя люблю', 'I love you', 'Te amo', 'Je t’aime',
+        'Ich liebe dich', 'Ti amo', 'Eu te amo', 'Seni seviyorum',
+        '사랑해', '愛してる', '我爱你', 'Kocham cię',
+        'Jag älskar dig', 'Ik hou van jou', 'Σ’αγαπώ', 'Te iubesc',
+        'Miluji tě', 'Szeretlek', 'Anh yêu em', 'أحبك'
       ];
 
+      // Параметрическая формула сердца
+      function heartXY(t) {
+        const x = 16 * Math.pow(Math.sin(t), 3);
+        const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+        return { x, y };
+      }
+
+      // Предрасчёт таблицы длин дуги для равномерного шага по контуру
+      const samples = 2000;
+      const arc = [{ t: 0, s: 0, x: 0, y: 0 }];
+      let totalLen = 0;
+      let prev = heartXY(0);
+      arc[0].x = prev.x;
+      arc[0].y = prev.y;
+
+      for (let i = 1; i <= samples; i++) {
+        const t = (Math.PI * 2 * i) / samples;
+        const p = heartXY(t);
+        const dx = p.x - prev.x;
+        const dy = p.y - prev.y;
+        totalLen += Math.hypot(dx, dy);
+        arc.push({ t, s: totalLen, x: p.x, y: p.y });
+        prev = p;
+      }
+
+      function pointAtArc(targetS) {
+        const s = ((targetS % totalLen) + totalLen) % totalLen;
+        let lo = 0, hi = arc.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (arc[mid].s < s) lo = mid + 1;
+          else hi = mid;
+        }
+        const a = arc[Math.max(0, lo - 1)];
+        const b = arc[lo];
+        const seg = b.s - a.s || 1;
+        const k = (s - a.s) / seg;
+        const x = a.x + (b.x - a.x) * k;
+        const y = a.y + (b.y - a.y) * k;
+        const angle = Math.atan2(b.y - a.y, b.x - a.x);
+        return { x, y, angle };
+      }
+
+      // Раскладываем фразы строго друг за другом вдоль контура
+      const items = phrases.map((text, i) => ({
+        text,
+        baseS: (totalLen * i) / phrases.length,
+        delay: i * 160,
+        alpha: 0
+      }));
+
+      let W = 0, H = 0;
       function resize() {
-        canvas.width = window.innerWidth * devicePixelRatio;
-        canvas.height = window.innerHeight * devicePixelRatio;
-        ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+        const dpr = window.devicePixelRatio || 1;
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width = W * dpr;
+        canvas.height = H * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
       resize();
       window.addEventListener('resize', resize);
 
-      const cx = () => window.innerWidth / 2;
-      const cy = () => window.innerHeight / 2 + 10;
-      const scale = () => Math.min(window.innerWidth, window.innerHeight) / 36;
-
-      // Точки по контуру и заполнению сердца
-      const points = [];
-      const total = 140;
-      for (let i = 0; i < total; i++) {
-        const t = (Math.PI * 2 * i) / total;
-        const hx = 16 * Math.pow(Math.sin(t), 3);
-        const hy = -(13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t));
-        const r = 0.25 + Math.random() * 0.75;
-        points.push({
-          tx: hx * r,
-          ty: hy * r,
-          text: phrases[i % phrases.length],
-          size: 10 + (i % 5) * 2,
-          delay: i * 18,
-          alpha: 0
-        });
-      }
-
       const startTime = performance.now();
+
       function frame(now) {
         const elapsed = now - startTime;
-        ctx.fillStyle = 'rgba(5, 5, 7, 0.28)';
-        ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+        ctx.clearRect(0, 0, W, H);
 
-        const pulse = 1 + Math.sin(now / 260) * 0.03;
+        // Фон с лёгким виньетированием
+        ctx.fillStyle = '#050507';
+        ctx.fillRect(0, 0, W, H);
 
-        for (const p of points) {
-          if (elapsed < p.delay) continue;
-          p.alpha = Math.min(1, p.alpha + 0.03);
-          const x = cx() + p.tx * scale() * pulse;
-          const y = cy() + p.ty * scale() * pulse;
+        const cx = W / 2;
+        const cy = H / 2 + Math.min(W, H) * 0.03;
+        const baseScale = Math.min(W, H) / 40;
+        const pulse = 1 + Math.sin(now / 320) * 0.035;
+        const scale = baseScale * pulse;
 
-          ctx.globalAlpha = p.alpha;
-          ctx.fillStyle = p.size > 15 ? '#ff4d6d' : '#ff8fa3';
-          ctx.font = `600 ${p.size}px sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.fillText(p.text, x, y);
+        // Медленное движение цепочки фраз по контуру
+        const flowOffset = (elapsed * 0.0022) % totalLen;
+
+        // Едва заметная светящаяся линия самого сердца под текстом
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i <= 240; i++) {
+          const p = heartXY((Math.PI * 2 * i) / 240);
+          const x = cx + p.x * scale;
+          const y = cy + p.y * scale;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
         }
-        ctx.globalAlpha = 1;
+        ctx.closePath();
+        ctx.strokeStyle = 'rgba(255, 77, 109, 0.22)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+
+        // Фразы друг за другом по касательной к сердцу
+        const fontSize = Math.max(10, Math.min(15, Math.round(Math.min(W, H) / 36)));
+        ctx.font = `600 ${fontSize}px system-ui, -apple-system, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (elapsed < item.delay) continue;
+          item.alpha = Math.min(1, item.alpha + 0.045);
+
+          const pt = pointAtArc(item.baseS + flowOffset);
+          const x = cx + pt.x * scale;
+          const y = cy + pt.y * scale;
+
+          // Чтобы текст в нижней половине не был перевёрнут вверх ногами
+          let ang = pt.angle;
+          if (ang > Math.PI / 2 || ang < -Math.PI / 2) {
+            ang += Math.PI;
+          }
+
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(ang);
+          ctx.globalAlpha = item.alpha;
+          ctx.fillStyle = i % 2 === 0 ? '#ff4d6d' : '#ff99ac';
+          ctx.shadowColor = 'rgba(255, 77, 109, 0.65)';
+          ctx.shadowBlur = 10;
+          ctx.fillText(item.text, 0, 0);
+          ctx.restore();
+        }
+
         requestAnimationFrame(frame);
       }
+
       requestAnimationFrame(frame);
     }
   </script>
