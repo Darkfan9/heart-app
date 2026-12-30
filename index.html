@@ -120,12 +120,26 @@
         'मैं तुमसे प्यार करता हूँ', 'Te quiero', 'Aloha au ia ‘oe', 'Szeretlek'
       ];
 
-      // Имплицитная маска сердца: <= 1 внутри, > 1 снаружи
-      function heartValue(nx, ny) {
-        const x = nx * 1.18;
-        const y = -ny * 1.12 + 0.22;
-        const a = x * x + y * y - 1;
-        return a * a * a - x * x * y * y * y;
+      // Острая маска сердца: глубокая выемка сверху и чёткий угол снизу
+      function sharpHeartScore(nx, ny) {
+        const ax = Math.abs(nx);
+        // Верхняя дуга с острой «галочкой» в центре (nx = 0)
+        const topCleft = 0.42 * Math.exp(-Math.pow(nx / 0.16, 2));
+        const topCurve = -0.92 + 0.72 * Math.pow(ax, 0.72) + topCleft;
+
+        // Нижняя часть с выраженным заострением к кончику (ny = 1)
+        const t = Math.max(0, Math.min(1, (ny + 0.15) / 1.15));
+        const bottomWidth = Math.pow(1 - t, 0.82) * 1.04;
+        const sideScore = ax - bottomWidth;
+
+        // Итоговое значение <= 0 означает «внутри сердца»
+        const topScore = topCurve - ny;
+        const lobeRound = Math.hypot(ax - 0.46, ny + 0.36) - 0.54;
+
+        if (ny < -0.05) {
+          return Math.max(topScore, lobeRound * 0.55);
+        }
+        return Math.max(sideScore, ny - 0.96);
       }
 
       let W = 0, H = 0, dpr = 1;
@@ -133,13 +147,13 @@
 
       function buildCells() {
         const size = Math.min(W, H);
-        const heartW = size * 0.92;
-        const heartH = size * 0.86;
+        const heartW = size * 0.94;
+        const heartH = size * 0.9;
         const cx = W * 0.5;
         const cy = H * 0.52;
 
-        const rowStep = Math.max(13, Math.round(size * 0.025));
-        const colStep = Math.max(46, Math.round(size * 0.095));
+        const rowStep = Math.max(12, Math.round(size * 0.024));
+        const colStep = Math.max(44, Math.round(size * 0.092));
 
         const rows = Math.ceil(heartH / rowStep);
         const cols = Math.ceil(heartW / colStep);
@@ -152,21 +166,20 @@
         }
 
         for (let r = 0; r < rows; r++) {
-          const ny = ((r + 0.5) / rows) * 2 - 1; // -1 (верх) .. +1 (низ)
-          const rowJitter = (rand() - 0.5) * colStep * 0.45;
+          const ny = ((r + 0.5) / rows) * 2 - 1;
+          const rowJitter = (rand() - 0.5) * colStep * 0.42;
 
           for (let c = 0; c < cols; c++) {
-            const nx = ((c + 0.5) / cols) * 2 - 1; // -1 (лево) .. +1 (право)
-            const val = heartValue(nx, ny);
-            if (val > 0.08) continue;
+            const nx = ((c + 0.5) / cols) * 2 - 1;
+            const score = sharpHeartScore(nx, ny);
+            if (score > 0.04) continue;
 
             const x = cx + nx * (heartW * 0.5) + rowJitter;
             const y = cy + ny * (heartH * 0.5);
 
-            // Порядок как в видео: сначала правая часть и низ, затем левая дуга и центр
             const rightBias = (1 - nx) * 0.42;
             const bottomBias = (1 - ny) * 0.25;
-            const edgeBias = Math.abs(val) * 0.35;
+            const edgeBias = Math.abs(score) * 0.35;
             const orderScore = rightBias + bottomBias + edgeBias + rand() * 0.55;
 
             const isBright = rand() > 0.88;
@@ -196,7 +209,7 @@
         }
 
         nextCells.sort((a, b) => a.orderScore - b.orderScore);
-        const fillDuration = 11500; // мс до полного заполнения
+        const fillDuration = 11500;
         nextCells.forEach((cell, i) => {
           cell.delay = (i / Math.max(1, nextCells.length - 1)) * fillDuration;
         });
